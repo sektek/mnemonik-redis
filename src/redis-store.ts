@@ -11,6 +11,22 @@ import {
 import { RedisKeyIterator } from './redis-key-iterator.js';
 import { RedisValueIterator } from './redis-value-iterator.js';
 
+const compareAndSetScript = `
+  local current = redis.call('GET', KEYS[1])
+  if ARGV[1] == 'missing' then
+    if current ~= false then return 0 end
+  elseif current ~= ARGV[2] then
+    return 0
+  end
+
+  if ARGV[3] == 'delete' then
+    redis.call('DEL', KEYS[1])
+  else
+    redis.call('SET', KEYS[1], ARGV[4])
+  end
+  return 1
+`;
+
 /**
  * Options for configuring the RedisStore.
  *
@@ -154,6 +170,38 @@ export class RedisStore<
     const serializedKey = this.#applyPrefix(await this.#keySerializer(key));
     const serializedValue = await this.#valueSerializer(value);
     await this.#redis.set(serializedKey, serializedValue);
+  }
+
+  /**
+   * Atomically replaces a value if its stored bytes match the serialized expectation.
+   * Custom value serializers must reproduce the stored bytes after a read.
+   *
+   * @param key - The key to update.
+   * @param expected - The expected value, or undefined to require a missing key.
+   * @param next - The new value, or undefined to delete the key.
+   * @returns Whether the expectation matched and the operation succeeded.
+   */
+  async compareAndSet(
+    key: K,
+    expected: T | undefined,
+    next: T | undefined,
+  ): Promise<boolean> {
+    const serializedKey = this.#applyPrefix(await this.#keySerializer(key));
+    const expectedValue =
+      expected === undefined ? '' : await this.#valueSerializer(expected);
+    const nextValue =
+      next === undefined ? '' : await this.#valueSerializer(next);
+
+    const result = await this.#redis.eval(
+      compareAndSetScript,
+      1,
+      serializedKey,
+      expected === undefined ? 'missing' : 'present',
+      expectedValue,
+      next === undefined ? 'delete' : 'set',
+      nextValue,
+    );
+    return result === 1;
   }
 
   async delete(key: K): Promise<boolean> {

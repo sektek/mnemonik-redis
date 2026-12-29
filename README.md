@@ -54,6 +54,7 @@ Values are stored as JSON strings by default and parsed on the way back.
 |--------|---------------|-------|
 | `get(key)` | `GET` | Resolves to `undefined` when the key does not exist. |
 | `set(key, value)` | `SET` | Overwrites any existing value. There is no TTL option. |
+| `compareAndSet(key, expected, next)` | `EVAL` | Writes atomically when the current bytes match the serialized expectation. Use `undefined` for a missing expectation or to delete on success. |
 | `delete(key)` | `DEL` | Resolves to `true` if a key was removed. |
 | `has(key)` | `EXISTS` | |
 | `keys()` | `SCAN` | Returns an `AsyncIterable<K>`. |
@@ -61,6 +62,8 @@ Values are stored as JSON strings by default and parsed on the way back.
 | `clear()` | `KEYS` + `DEL` | Deletes every key matching the prefix. See the warning below. |
 
 > **`clear()` without a prefix deletes everything.** With no `prefix` the pattern is `*`, so `clear()` removes every key in the Redis database, not only the ones this store wrote. Always set a `prefix` unless the store owns the whole database. `clear()` also uses `KEYS`, which blocks Redis while it scans, so avoid it on large keyspaces in production.
+
+`compareAndSet()` returns `false` when another client has changed the value. Read the current value again before retrying. With custom serialization, serializing a value returned by `get()` must reproduce the bytes in Redis.
 
 ## Iterating keys and values
 

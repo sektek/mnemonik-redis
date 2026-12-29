@@ -51,6 +51,44 @@ describe('RedisStore', function () {
     expect(value).to.be.undefined;
   });
 
+  it('should conditionally create, replace, and delete a value', async function () {
+    expect(await store.compareAndSet('key', undefined, 'first')).to.be.true;
+    expect(await store.compareAndSet('key', undefined, 'second')).to.be.false;
+    expect(await store.compareAndSet('key', 'first', 'second')).to.be.true;
+    expect(await store.compareAndSet('key', 'first', undefined)).to.be.false;
+    expect(await store.compareAndSet('key', 'second', undefined)).to.be.true;
+    expect(await store.get('key')).to.be.undefined;
+  });
+
+  it('should allow only one client to replace the same expected value', async function () {
+    const peer = redis.duplicate();
+    const peerStore = new RedisStore<string>({ redis: peer, prefix });
+    try {
+      await store.set('key', 'initial');
+      const [first, second] = await Promise.all([
+        store.compareAndSet('key', 'initial', 'first'),
+        peerStore.compareAndSet('key', 'initial', 'second'),
+      ]);
+      expect(first).to.equal(!second);
+      expect(await peerStore.get('key')).to.equal(first ? 'first' : 'second');
+    } finally {
+      await peer.quit();
+    }
+  });
+
+  it('should distinguish missing values from an empty serialized value', async function () {
+    const customStore = new RedisStore<string>({
+      redis,
+      prefix,
+      valueSerializer: String,
+    });
+    expect(await customStore.compareAndSet('key', undefined, '')).to.be.true;
+    expect(await customStore.compareAndSet('key', undefined, 'value')).to.be
+      .false;
+    expect(await customStore.compareAndSet('key', '', 'value')).to.be.true;
+    expect(await redis.get(`${prefix}key`)).to.equal('value');
+  });
+
   it('should delete a key', async function () {
     await store.set('key1', 'value1');
     const deleted = await store.delete('key1');
