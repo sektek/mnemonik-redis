@@ -1,4 +1,4 @@
-# CLAUDE.md — @sektek/mnemonik-redis
+# @sektek/mnemonik-redis
 
 Redis-backed `Store<T, K>` implementation for use with `@sektek/mnemonik`. Provides `RedisStore` with pluggable key/value serialization and async iterators for key and value scanning.
 
